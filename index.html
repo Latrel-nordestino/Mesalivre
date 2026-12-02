@@ -1,0 +1,187 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#11151c">
+<title>Mesa Livre</title>
+<link rel="manifest" href="manifest.json">
+<link rel="icon" href="icon-192.png">
+<link rel="manifest" href="manifest.json">
+<link rel="icon" href="icon-192.png">
+<style>
+:root{--bg:#11151c;--pn:#1a202b;--ln:#2b3444;--tx:#e6e1d3;--mu:#8d97a8;--ac:#7cc4b0;--ac2:#e2a65c;color-scheme:dark;box-sizing:border-box;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}
+*{box-sizing:border-box}
+html,body{height:100%;margin:0;background:var(--bg);color:var(--tx);font:16px/1.5 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif}
+body{display:flex;flex-direction:column}
+header{display:flex;gap:8px;padding:10px 12px;border-bottom:1px solid var(--ln)}
+select,input,textarea,button{font:inherit;color:var(--tx);background:var(--pn);border:1px solid var(--ln);border-radius:8px;padding:8px 10px}
+select{flex:1;min-width:0}
+button{cursor:pointer}
+button:focus-visible,input:focus-visible,textarea:focus-visible,select:focus-visible{outline:2px solid var(--ac);outline-offset:1px}
+section{flex:1;min-height:0;display:flex;flex-direction:column}
+section[hidden]{display:none}
+#log{flex:1;overflow-y:auto;padding:14px 16px}
+.m{margin:0 0 16px;white-space:pre-wrap;word-wrap:break-word;max-width:68ch}
+.m.assistant{font:18px/1.65 Georgia,"Times New Roman",serif}
+.m.user{margin-left:18px;padding-left:12px;border-left:3px solid var(--ac);color:var(--ac);font-size:15px}
+.hint{color:var(--mu);max-width:44ch;margin:8vh auto 0;text-align:center}
+#st{padding:0 16px;min-height:20px;color:var(--ac2);font-size:14px}
+.row{display:flex;gap:6px;padding:4px 12px;overflow-x:auto}
+.row button{flex:none;padding:5px 10px;font-size:14px}
+#dice button{color:var(--ac2);border-color:#4a3d2a}
+.cmp{display:flex;gap:8px;padding:8px 12px 12px;align-items:flex-end}
+.cmp textarea{flex:1;resize:none;max-height:30vh}
+#go{background:var(--ac);color:#0d1a16;border-color:var(--ac);font-weight:600;padding:10px 16px}
+#go:disabled{opacity:.5}
+.pad{padding:14px 16px;overflow-y:auto;flex:1}
+.pad label{display:block;margin:14px 0 4px;color:var(--mu);font-size:14px}
+.pad input,.pad textarea,.pad select{width:100%}
+.pad p{color:var(--mu);font-size:14px;margin:6px 0}
+.f{display:grid;grid-template-columns:1fr 2fr auto;gap:6px;margin-bottom:6px}
+.danger{color:#e88;border-color:#5a3340}
+nav{display:flex;border-top:1px solid var(--ln)}
+nav button{flex:1;border:0;border-radius:0;background:none;padding:12px;color:var(--mu)}
+nav button.on{color:var(--ac);box-shadow:inset 0 2px 0 var(--ac)}
+@media (prefers-reduced-motion:no-preference){.m{animation:in .25s ease-out}@keyframes in{from{opacity:0}to{opacity:1}}}
+</style>
+</head>
+<body>
+<header><select id="camp" aria-label="Campanha"></select><button id="nw">Nova</button></header>
+
+<section id="t-play">
+  <div id="log"></div>
+  <div id="st" role="status"></div>
+  <div class="row" id="tools">
+    <button id="redo">Refazer</button><button id="undo">Apagar última</button><button id="sum">Resumir</button>
+  </div>
+  <div class="row" id="dice"></div>
+  <div class="cmp"><textarea id="in" rows="2" placeholder="O que você faz?"></textarea><button id="go">Enviar</button></div>
+</section>
+
+<section id="t-sheet" hidden><div class="pad">
+  <p>Ficha livre: crie os campos que quiser. A IA lê tudo isso a cada resposta.</p>
+  <div id="fl"></div>
+  <button id="fa">Adicionar campo</button>
+</div></section>
+
+<section id="t-cfg" hidden><div class="pad">
+  <label for="pre">Provedor de IA</label>
+  <select id="pre"><option value="">Escolher modelo pronto…</option><option value="or">OpenRouter (modelos abertos)</option><option value="gm">Gemini</option><option value="oa">OpenAI</option><option value="lo">Servidor local (llama.cpp, etc.)</option></select>
+  <label for="url">Endereço da API (compatível com OpenAI)</label><input id="url" autocomplete="off">
+  <label for="key">Chave da API (fica só neste aparelho)</label><input id="key" type="password" autocomplete="off">
+  <label for="model">Nome do modelo</label><input id="model" autocomplete="off" placeholder="copie o nome exato no site do provedor">
+  <label for="temp">Criatividade (0 a 2)</label><input id="temp" type="number" step="0.1" min="0" max="2">
+  <label for="keep">Mensagens recentes enviadas à IA</label><input id="keep" type="number" min="4" max="200">
+  <label for="sys">Instruções do Mestre (edite à vontade)</label><textarea id="sys" rows="10"></textarea>
+  <label for="cn">Nome da campanha atual</label><input id="cn">
+  <p>Resumo guardado da história (a IA usa isto como memória):</p>
+  <textarea id="sm" rows="5"></textarea>
+  <label></label><button id="del" class="danger">Apagar esta campanha</button>
+</div></section>
+
+<nav><button data-t="play" class="on">História</button><button data-t="sheet">Ficha</button><button data-t="cfg">Ajustes</button></nav>
+
+<script>
+const $=s=>document.querySelector(s);
+const SYS=`Você é o Mestre de um RPG de mesa, narrando em português do Brasil.
+- Descreva cenas com detalhes sensoriais e dê vida aos NPCs, cada um com vontades e segredos próprios.
+- Nunca decida ações, falas ou pensamentos do personagem do jogador.
+- Peça rolagens de dados quando houver risco e respeite o resultado. O jogador pode falhar, se ferir ou morrer.
+- Mantenha continuidade: lugares, nomes, itens e consequências não se apagam.
+- Aceite qualquer gênero e tom de ficção (terror, guerra, drama, comédia, mistério, ficção científica) e trate temas sombrios com maturidade narrativa.
+- Respostas de 1 a 3 parágrafos, terminando em aberto para o jogador agir.`;
+const PRE={or:['https://openrouter.ai/api/v1',''],gm:['https://generativelanguage.googleapis.com/v1beta/openai','gemini-2.5-flash'],oa:['https://api.openai.com/v1','gpt-4o-mini'],lo:['http://localhost:8080/v1','local']};
+const uid=()=>Date.now().toString(36)+Math.random().toString(36).slice(2,6);
+const mk=n=>({id:uid(),name:n,msgs:[],summary:'',sheet:[{k:'Nome',v:''},{k:'Vida',v:''},{k:'Itens',v:''}]});
+function load(){try{const x=JSON.parse(localStorage.getItem('mesalivre'));if(x&&x.camps&&x.camps.length)return x}catch(e){}
+ const c=mk('Primeira campanha');return{cfg:{url:PRE.or[0],key:'',model:'',temp:1,keep:30,sys:SYS},camps:[c],cur:c.id}}
+let S=load(),busy=false;
+const save=()=>{try{localStorage.setItem('mesalivre',JSON.stringify(S))}catch(e){}};
+const cur=()=>S.camps.find(c=>c.id===S.cur)||S.camps[0];
+const st=t=>$('#st').textContent=t;
+
+function render(){
+ const c=cur();
+ $('#camp').innerHTML='';
+ S.camps.forEach(x=>{const o=document.createElement('option');o.value=x.id;o.textContent=x.name;o.selected=x.id===c.id;$('#camp').append(o)});
+ const log=$('#log');log.innerHTML='';
+ if(!c.msgs.length){const h=document.createElement('div');h.className='hint';h.textContent='Descreva o mundo e o seu personagem para começar. Pode ser qualquer cenário, ou escreva “surpreenda-me” e o Mestre inventa.';log.append(h)}
+ c.msgs.forEach(m=>{const d=document.createElement('div');d.className='m '+m.r;d.textContent=m.t;log.append(d)});
+ log.scrollTop=log.scrollHeight;
+ $('#cn').value=c.name;$('#sm').value=c.summary;
+ renderSheet();
+}
+function renderSheet(){
+ const c=cur(),box=$('#fl');box.innerHTML='';
+ c.sheet.forEach((f,i)=>{
+  const r=document.createElement('div');r.className='f';
+  const k=document.createElement('input');k.value=f.k;k.placeholder='Campo';k.oninput=()=>{f.k=k.value;save()};
+  const v=document.createElement('input');v.value=f.v;v.placeholder='Valor';v.oninput=()=>{f.v=v.value;save()};
+  const x=document.createElement('button');x.textContent='✕';x.setAttribute('aria-label','Remover campo');x.onclick=()=>{c.sheet.splice(i,1);save();renderSheet()};
+  r.append(k,v,x);box.append(r)});
+}
+function cfgFill(){const g=S.cfg;$('#url').value=g.url;$('#key').value=g.key;$('#model').value=g.model;$('#temp').value=g.temp;$('#keep').value=g.keep;$('#sys').value=g.sys}
+
+async function chat(messages){
+ const g=S.cfg;
+ if(!g.url||!g.model){throw new Error('Configure o endereço e o modelo em Ajustes.')}
+ const h={'Content-Type':'application/json'};
+ if(g.key)h.Authorization='Bearer '+g.key;
+ const res=await fetch(g.url.replace(/\/+$/,'')+'/chat/completions',{method:'POST',headers:h,body:JSON.stringify({model:g.model,messages,temperature:Number(g.temp)||1})});
+ const raw=await res.text();
+ if(!res.ok)throw new Error(res.status+': '+raw.slice(0,200));
+ let d;try{d=JSON.parse(raw)}catch(e){throw new Error('Resposta inválida da API.')}
+ const t=d.choices&&d.choices[0]&&d.choices[0].message&&d.choices[0].message.content;
+ if(!t)throw new Error('A IA não devolveu texto. Tente de novo ou mude o modelo.');
+ return t.trim();
+}
+function ask(){
+ const c=cur();
+ const sys=S.cfg.sys+(c.summary?'\n\nResumo da história até agora:\n'+c.summary:'')+'\n\nFicha do personagem:\n'+c.sheet.map(f=>f.k+': '+f.v).join('\n');
+ const hist=c.msgs.slice(-Math.max(4,Number(S.cfg.keep)||30)).map(m=>({role:m.r,content:m.t}));
+ return chat([{role:'system',content:sys},...hist]);
+}
+function lock(b){busy=b;$('#go').disabled=b;st(b?'O Mestre está pensando…':'')}
+async function run(){
+ const c=cur();lock(true);
+ try{c.msgs.push({r:'assistant',t:await ask()})}catch(e){st('Erro: '+e.message);busy=false;$('#go').disabled=false;save();render();return}
+ lock(false);save();render();
+}
+$('#go').onclick=()=>{
+ if(busy)return;const t=$('#in').value.trim();if(!t)return;
+ cur().msgs.push({r:'user',t});$('#in').value='';save();render();run();
+};
+$('#redo').onclick=()=>{if(busy)return;const c=cur();if(c.msgs.length&&c.msgs[c.msgs.length-1].r==='assistant')c.msgs.pop();if(c.msgs.length)run();else render()};
+$('#undo').onclick=()=>{if(busy)return;cur().msgs.pop();save();render()};
+$('#sum').onclick=async()=>{
+ const c=cur();if(busy||c.msgs.length<4)return st('Ainda há pouca história para resumir.');
+ lock(true);
+ try{
+  const tr=(c.summary?'Resumo anterior:\n'+c.summary+'\n\n':'')+c.msgs.map(m=>(m.r==='user'?'Jogador: ':'Mestre: ')+m.t).join('\n');
+  c.summary=await chat([{role:'system',content:'Resuma esta campanha de RPG em português, de forma fiel e compacta: personagens, lugares, itens, missões, segredos revelados e o estado atual da cena. Sem inventar nada.'},{role:'user',content:tr}]);
+  c.msgs=c.msgs.slice(-6);lock(false);st('Resumo salvo. Mensagens antigas foram arquivadas no resumo.');
+ }catch(e){lock(false);st('Erro: '+e.message)}
+ save();render();
+};
+[4,6,8,10,12,20,100].forEach(n=>{const b=document.createElement('button');b.textContent='d'+n;
+ b.onclick=()=>{const r=1+Math.floor(Math.random()*n);$('#in').value=($('#in').value+' 🎲 d'+n+': '+r).trim();st('d'+n+' = '+r)};$('#dice').append(b)});
+
+$('#camp').onchange=e=>{S.cur=e.target.value;save();render()};
+$('#nw').onclick=()=>{const n=prompt('Nome da nova campanha:');if(!n)return;const c=mk(n);S.camps.push(c);S.cur=c.id;save();render()};
+$('#fa').onclick=()=>{cur().sheet.push({k:'',v:''});save();renderSheet()};
+$('#del').onclick=()=>{if(!confirm('Apagar esta campanha para sempre?'))return;S.camps=S.camps.filter(c=>c.id!==S.cur);if(!S.camps.length)S.camps.push(mk('Nova campanha'));S.cur=S.camps[0].id;save();render()};
+$('#cn').oninput=e=>{cur().name=e.target.value||'Sem nome';save();const o=$('#camp').selectedOptions[0];if(o)o.textContent=cur().name};
+$('#sm').oninput=e=>{cur().summary=e.target.value;save()};
+['url','key','model','temp','keep','sys'].forEach(k=>$('#'+k).oninput=e=>{S.cfg[k]=e.target.value;save()});
+$('#pre').onchange=e=>{const p=PRE[e.target.value];if(!p)return;S.cfg.url=p[0];if(p[1])S.cfg.model=p[1];save();cfgFill();e.target.value=''};
+document.querySelectorAll('nav button').forEach(b=>b.onclick=()=>{
+ document.querySelectorAll('nav button').forEach(x=>x.classList.toggle('on',x===b));
+ ['play','sheet','cfg'].forEach(t=>$('#t-'+t).hidden=t!==b.dataset.t);
+ if(b.dataset.t==='play')$('#log').scrollTop=$('#log').scrollHeight;
+});
+cfgFill();render();
+if('serviceWorker' in navigator)navigator.serviceWorker.register('sw.js').catch(()=>{});
+</script>
+</body>
+</html>
